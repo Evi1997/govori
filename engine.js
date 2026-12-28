@@ -81,23 +81,31 @@ const boot = (url, msg, transfer) => new Promise((ok, no) => {
 const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
 
 const Engine = {
-  speech: null, mind: null, state: 'off', starting: null, has: {}, n: 0,
+  opts: {}, speech: null, mind: null, state: 'off', starting: null, has: {}, n: 0,
   onHeard() {}, onTrouble() {},
   hear(m) { if (this.speech) this.speech.postMessage(m); },
 
-  // Loads one thing at a time, so the phone never has to hold two big files at once.
-  // Resolves when Russian can be heard; the rest follows in `rest`.
-  start({ sharp, light, fluent } = {}) {
-    if (this.starting) return this.starting;
-    this.state = 'starting';
-    this.starting = (async () => {
+  // Translation alone. Enough when the phone's own keyboard does the hearing, and a fraction of the memory.
+  think(fluent) {
+    this.thinking ||= (async () => {
       const mt = await Files.read(p => PARTS[1].test(p) && !(fluent && p.includes('model.enru')));
       if (fluent) mt['models/mt/model.enru.intgemm.alphas.bin'] = (await Files.read(p => p.startsWith('models/mt-plus/')))['models/mt-plus/model.enru.bin'];
       const pack = k => ({ model: mt[`models/mt/model.${k}.intgemm.alphas.bin`], vocab: mt[`models/mt/vocab.${k}.spm`] });
       this.mind = await boot('mt-worker.js', { init: { wasm: mt['vendor/bergamot-translator-worker.wasm'], 'ru-en': pack('ruen'), 'en-ru': pack('enru') } }, Object.values(mt));
       this.waiting = new Map();
       this.mind.onmessage = ({ data }) => { const w = this.waiting.get(data.id); this.waiting.delete(data.id); w && w(data.text || ''); };
-
+    })();
+    this.thinking.catch(() => { this.thinking = null; });
+    return this.thinking;
+  },
+  // Loads one thing at a time, so the phone never has to hold two big files at once.
+  // Resolves when Russian can be heard; the rest follows in `rest`.
+  start(opts = {}) {
+    const { sharp, light } = opts;
+    if (this.starting) return this.starting;
+    this.state = 'starting';
+    this.starting = (async () => {
+      await this.think(opts.fluent);
       const wasm = await WebAssembly.compile((await Files.read(p => p === 'vendor/sherpa.wasm'))['vendor/sherpa.wasm']);
       const files = await Files.read(p => /^models\/(vad|ru-live)\//.test(p));
       const big = sharp ? await Files.read(p => p.startsWith('models/sharp/')) : null;
@@ -113,7 +121,7 @@ const Engine = {
       };
       this.state = 'ready';
     })();
-    this.starting.catch(() => { this.state = 'off'; this.starting = null; this.has = {}; for (const w of [this.speech, this.mind]) w && w.terminate(); this.speech = this.mind = null; });
+    this.starting.catch(() => { this.state = 'off'; this.starting = null; this.has = {}; if (this.speech) this.speech.terminate(); this.speech = null; });
     this.rest = this.starting.then(async () => {
       await this.add('en', p => p.startsWith('models/en/'));
       if (!light && !sharp) await this.add('second', p => p.startsWith('models/ru-final/'));
@@ -210,7 +218,7 @@ const Voice = {
     if (Mic.stream) Engine.hear({ flush: true });
     try {
       if (phone && await this.viaPhone(text, 'ru', slow ? 0.65 : 0.95)) return true;
-      if (!Engine.starting) throw new Error('not started');
+      if (!Engine.starting) await Engine.start(Engine.opts);
       const a = await Engine.say(text, slow ? 0.7 : 1);
       const buf = ctx.createBuffer(1, a.samples.length, a.rate);
       buf.copyToChannel(a.samples, 0);

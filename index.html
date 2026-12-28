@@ -27,8 +27,10 @@
     <aside id="now"><h2 id="nowTitle">You could say</h2><div id="nowList"></div></aside>
     <div id="dock">
       <p id="status" role="status"></p>
+      <textarea id="talk" rows="2" enterkeyhint="done" autocomplete="off" aria-label="Talk or type, in English or Russian" placeholder="Tap here, then the keyboard's microphone, and talk"></textarea>
       <div class="to"></div>
       <div id="meter"><i></i></div>
+      <p class="or">Hands-free listening, less accurate</p>
       <div class="keys">
         <button id="listen" class="big">Start listening</button>
         <button id="theirs" class="big">Only Russian</button>
@@ -98,7 +100,7 @@
   </fieldset>
   <fieldset><legend>Text size</legend><input type="range" id="oSize" min="0.85" max="1.6" step="0.05" aria-label="Text size"></fieldset>
   <fieldset><legend>Conversation</legend><button id="wipe" class="line">Clear the conversation</button></fieldset>
-  <p class="hint">Nothing you hear or say leaves this phone. Sound is never recorded; only the text stays, here, until you clear it.</p>
+  <p class="hint">Govori sends nothing anywhere: it never records sound, and the text stays on this phone until you clear it. When you use the keyboard's microphone, the phone's maker does the listening and may use the internet, under its own privacy rules.</p>
   <p class="hint">Built on sherpa-onnx, Vosk, Kroko and GigaAM speech recognition, Piper voices, and Mozilla's Bergamot translation.</p>
 </dialog>
 

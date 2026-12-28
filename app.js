@@ -131,12 +131,15 @@ function drawNow() {
 function asks() {
   document.querySelectorAll('.ask').forEach(x => x.remove());
   const box = (title, text, ...buttons) => { const b = el('div', 'ask'), row = el('div', 'row2'); row.append(...buttons); b.append(el('strong', '', title), el('p', '', text), row); feedBox.append(b); };
-  const left = needed(PLUS);
-  if (left && !getting && !load('later', false)) box('Better Russian is ready', 'More natural translations, and much better hearing when Russians talk. It is one download of ' + mb(left) + ', best on Wi-Fi. Until then the app works as before.',
-    act('Download it', () => { go('live'); get(PLUS); openSettings(); }), act('Not now', () => { save('later', true); asks(); }));
+  if (IPHONE && !load('talk-tip', false)) box('New: your iPhone does the listening', 'Tap the box below, then the microphone on the keyboard, and talk. For Russian speakers, add the Russian keyboard once: iPhone Settings, General, Keyboard, Keyboards, Add New Keyboard, Russian. Then switch with the globe key before they talk.',
+    act('Got it', () => { save('talk-tip', true); asks(); }));
+  const want = IPHONE ? ['fluent'] : PLUS, left = needed(want);
+  if (left && !getting && !load('later', false)) box('Better Russian is ready', (IPHONE ? 'More natural translations.' : 'More natural translations, and much better hearing when Russians talk.') + ' It is one download of ' + mb(left) + ', best on Wi-Fi. Until then the app works as before.',
+    act('Download it', () => { go('live'); get(want); openSettings(); }), act('Not now', () => { save('later', true); asks(); }));
   if (!load('asked', false)) { const pick = g => act(g === 'f' ? 'A woman' : 'A man', () => { set.gender = g; keepSettings(); save('asked', true); $(g === 'f' ? 'gF' : 'gM').checked = true; drawPhrases(); asks(); });
     box('Who is speaking English?', 'Russian changes with the speaker: "I was tired" is "я устала" from a woman and "я устал" from a man.', pick('f'), pick('m')); }
 }
+document.addEventListener('mousedown', e => { if (e.target.closest('#live .to')) e.preventDefault(); });      // choosing who you talk to keeps the keyboard open
 function drawTo() {
   document.querySelectorAll('.to').forEach(box => box.replaceChildren(el('span', '', 'You\'re talking to'), ...[['polite', 'Anyone, politely'], ['her', 'Her, close'], ['him', 'Him, close']].map(([k, t]) => act(t, () => { set.to = k; keepSettings(); drawTo(); }, set.to === k))));
 }
@@ -150,12 +153,21 @@ const awake = () => { waking = false; save('waking', false); };
 // Someone closing or leaving the app is not a crash. Only a phone that kills the page leaves the mark behind.
 document.addEventListener('visibilitychange', () => { if (waking) save('waking', !document.hidden); });
 addEventListener('pagehide', () => { if (waking) save('waking', false); save('heavy', false); });
+const enginePlan = () => ({ sharp: set.sharp && have('sharp'), light: set.light, fluent: have('fluent') });
+// The translator only. The hearing models are loaded when somebody taps a listening button.
+async function ensureMind() {
+  if (!ready) { openSettings(); return false; }
+  Engine.opts = enginePlan();
+  if (!Engine.mind) status('Waking up');
+  try { await Engine.think(Engine.opts.fluent); return true; }
+  catch (e) { trouble = e.message; status('It could not start: ' + e.message); return false; }
+}
 async function ensureEngine() {
   if (!ready) { openSettings(); return false; }
   if (Engine.state !== 'ready') {
     status('Waking up. This takes a few seconds.');
     waking = true; save('waking', true);                 // still set at the next start? Then the phone closed us, and we go lighter.
-    try { await Engine.start({ sharp: set.sharp && have('sharp'), light: set.light, fluent: have('fluent') }); }
+    try { await Engine.start(Engine.opts = enginePlan()); }
     catch (e) { awake(); status('It could not start: ' + e.message); trouble = e.message; return false; }
     Engine.rest.then(() => { awake(); paintMode(); }, e => {
       awake(); trouble = e.message;
@@ -205,7 +217,7 @@ function paintMode(keepStatus) {
   if (mode === 'live') status(Engine.has.en ? 'Listening. Speak Russian or English.' : 'Listening to Russian. English joins in a few seconds.');
   else if (mode === 'theirs') status('Listening to Russian only');
   else if (mode === 'turn') status('Listening to you, in English');
-  else if (!mode && ready && !keepStatus && Engine.state === 'ready') status('Ready. Works with no internet.');
+  else if (!mode && ready && !keepStatus && Engine.mind) status('Ready. Works with no internet.');
 }
 const NO_MIC = 'The microphone is blocked for this page. If you were just asked and said yes, tap again. Inside the Claude app it never works: open the page in Chrome or Safari.';
 let lastSound = 0;
@@ -261,7 +273,9 @@ async function finished({ final, lang }, at) {
   if (mine) {
     // Go back to listening first, so nothing is missed. The microphone is hushed while the phone speaks.
     if (at === 'turn' && mode === 'turn') { if (turnBack) await setMode(turnBack); else await setMode(null); }
-    if (set.aloud) await speak(r.ru);
+    // In the talk box the next line must not wait for this one to be spoken, nor be spoken over.
+    if (at === 'talk') { if (set.aloud && document.activeElement !== talk) speak(r.ru); }
+    else if (set.aloud) await speak(r.ru);
   } else if (at === 'them') await Voice.english(r.en, true);
   else if (set.ear) Voice.english(r.en, false);
 }
@@ -276,6 +290,70 @@ $('mine').onclick = () => {
 $('faceThem').onclick = () => setMode(mode === 'them' ? null : 'them');
 $('faceMe').onclick = () => setMode(mode === 'me' ? null : 'me');
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode) setMode(null); });
+
+// ---------- the talk box: the phone's keyboard does the hearing ----------
+// Web apps on an iPhone home screen may not use Apple's speech recognition, but the keyboard's microphone types into any box.
+const talk = $('talk'), wordsOf = s => s.trim().split(/\s+/).filter(Boolean);
+let used = 0, talkTimer = 0;                    // words already translated; the keyboard may still correct the ones before
+const fresh = () => { const w = wordsOf(talk.value); used = Math.min(used, w.length); return w.slice(used).join(' '); };
+const langOf = s => (s.match(/[а-яё]/gi) || []).length > (s.match(/[a-z]/gi) || []).length ? 'ru' : 'en';
+// Dictated Russian often comes with no commas or full stops at all; bare words let punctuate() put them in.
+const unmarked = s => langOf(s) === 'ru' && !/[.,?!]/.test(s) && wordsOf(s).length > 5 ? s.toLowerCase() : s;
+// Subtitles while they are still talking, so a long conversation can be followed without waiting for a pause.
+let previewing = false, previewed = '';
+async function preview() {
+  if (previewing) return;
+  previewing = true;
+  for (let text; (text = fresh()) && text !== previewed && Engine.mind;) {
+    previewed = text;
+    const was = epoch, ru = langOf(text) === 'ru', r = ru ? await toEnglish(unmarked(text)) : { en: text, ru: await natural(cleanSpeech(text)) };
+    if (was === epoch && fresh()) showLive(ru ? 'them' : 'me', r.ru, r.en);
+  }
+  previewing = false;
+}
+function talked(most) {
+  clearTimeout(talkTimer);
+  let text = fresh();
+  const all = wordsOf(text);
+  if (most > 0 && all.length > most) text = all.slice(0, most).join(' ');
+  if (!/[a-zа-яё]/i.test(text)) return;
+  const lang = langOf(text);
+  used += wordsOf(text).length; epoch++; waitingPartial = null;
+  // The phone is about to speak Russian, so stop the dictation first or it would type that too.
+  if (lang === 'en' && set.aloud && !(most > 0)) { talk.value = ''; used = 0; talk.blur(); }
+  chain = chain.then(async () => { if (await ensureMind()) await finished({ final: unmarked(text), lang }, 'talk'); }).catch(e => status('Something went wrong with that line: ' + e.message));
+}
+talk.oninput = () => {
+  clearTimeout(talkTimer);
+  const text = fresh();
+  if (!text) return;
+  // People talking among themselves may never pause. Settle the older part: up to the last full stop, or all but the newest words.
+  const w = wordsOf(text);
+  if (langOf(text) === 'ru' && w.length > 22) {
+    let cut = 0;
+    w.slice(0, -4).forEach((x, i) => { if (/[.?!]$/.test(x)) cut = i + 1; });
+    // No full stops? Then break where a new thought starts: "... а он", "... но", "... потому".
+    if (!cut) w.slice(0, -4).forEach((x, i) => { if (i > 7 && /^(а|но|потому|поэтому|потом|ну|короче|и)$/i.test(x)) cut = i; });
+    talked(cut || w.length - 6);
+  }
+  preview();
+  talkTimer = setTimeout(() => talked(), hanging(text, langOf(text)) ? 4000 : 1700);
+};
+talk.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); talked(); } };
+talk.onfocus = () => {
+  Voice.prime(); Voice.stop();
+  if (mode) setMode(null);
+  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch {}
+  document.body.classList.add('typing'); fit(); ensureMind().then(ok => ok && status('Tap the microphone on the keyboard and talk. Pause, and it translates.'));
+};
+talk.onblur = () => { talked(); talk.value = ''; used = 0; document.body.classList.remove('typing'); fit(); if (ready) paintMode(); };
+// Keep the page in the part of the screen that the keyboard leaves free.
+function fit() {
+  const v = window.visualViewport, on = v && document.body.classList.contains('typing');
+  document.body.style.cssText = on ? `position:fixed;left:0;right:0;top:${v.offsetTop}px;height:${v.height}px` : '';
+  if (view === 'live') toEnd();
+}
+if (window.visualViewport) for (const e of ['resize', 'scroll']) visualViewport.addEventListener(e, () => { if (document.body.classList.contains('typing')) fit(); });
 
 // ---------- say it ----------
 function phraseRow(p) {
@@ -315,7 +393,7 @@ $('typed').onsubmit = async e => {
   const text = $('typeIn').value.trim();
   if (!text) return;
   Mic.context();
-  if (!knownEnglish(text, woman()) && !await ensureEngine()) return;
+  if (!knownEnglish(text, woman()) && !await ensureMind()) return;
   const r = await toRussian(text);
   if (r.ru) { addLine({ who: 'me', ...r }); result(r, set.aloud); }
 };
@@ -433,11 +511,11 @@ async function get(ids) {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     await Files.download(ids, (done, total) => { getting.done = done; getting.total = total; paintBars(); });
     if (ids.includes('sharp')) { set.sharp = true; set.light = false; keepSettings(); }
-    if (Engine.state !== 'off') { location.reload(); return; }      // start again with the better models
+    if (Engine.mind) { location.reload(); return; }      // start again with the better models
   } catch (e) { note = e.name === 'QuotaExceededError' ? 'The phone is out of space. Free up some room and try again.' : 'The download stopped. Try again and it carries on from here. (' + e.message + ')'; }
   getting = null;
   await check(); drawFeed();
-  if (ready && Engine.state === 'off') ensureEngine().then(ok => ok && paintMode());
+  if (ready && Engine.state === 'off') (IPHONE ? ensureMind() : ensureEngine()).then(ok => ok && paintMode());
 }
 function welcome() {
   const w = el('div'); w.id = 'welcome'; w.innerHTML = ART;
@@ -499,6 +577,7 @@ for (const [id, k] of [['oAloud', 'aloud'], ['oEar', 'ear'], ['oPhone', 'phone']
 $('oSize').value = set.size;
 $('oSize').oninput = e => { set.size = +e.target.value; document.documentElement.style.setProperty('--size', set.size); keepSettings(); };
 document.documentElement.style.setProperty('--size', set.size);
+document.documentElement.classList.toggle('iphone', IPHONE);
 let sure = 0;
 $('wipe').onclick = e => {
   if (Date.now() - sure > 4000) { sure = Date.now(); e.target.textContent = 'Tap again to clear it for good'; setTimeout(() => { e.target.textContent = 'Clear the conversation'; }, 4000); return; }
@@ -511,5 +590,5 @@ save('heavy', false);
 if (crashed) { save('waking', false); note = (load('settings', {}).sharp ? 'The sharper Russian hearing was too heavy for this phone, so it is off.' : 'The phone closed the app, so it now uses less memory.') + ' Tap Start listening.'; if (set.sharp) set.sharp = false; else set.light = true; keepSettings(); setTimeout(() => status(note), 1500); }
 if (navigator.serviceWorker && !framed) try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {}
 drawTo(); drawPhrases(); refreshPeople(); drawKept(); drawNow();
-check().then(() => { drawFeed(); paintMode(true); if (ready && !crashed) ensureEngine().then(ok => ok && paintMode()); });
+check().then(() => { drawFeed(); paintMode(true); if (ready && (IPHONE || !crashed)) (IPHONE ? ensureMind() : ensureEngine()).then(ok => ok && !crashed && paintMode()); });
 }

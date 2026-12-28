@@ -108,3 +108,6 @@ fieldset{border:0;border-top:1px solid var(--line);margin:16px 0 0;padding:14px 
 .to button{min-height:38px;padding:4px 12px;border-radius:19px;font-size:14px;font-weight:600;background:#ffffff24;color:inherit}.to [aria-pressed=true]{background:#fff;color:var(--deep)}
 #say .to{justify-content:flex-start;margin:12px 0}#say .to span{text-align:left}#say .to button{background:var(--soft)}#say .to [aria-pressed=true]{background:var(--beet);color:var(--onbeet)}
 .ask{background:var(--soft);border-radius:18px;padding:14px 16px;display:grid;gap:8px}.row2{display:flex;gap:8px;flex-wrap:wrap}.ask button{background:var(--beet);color:var(--onbeet);font-weight:700;border-radius:12px;padding:8px 18px}
+#talk{display:block;width:100%;max-width:640px;margin:8px auto;border:0;border-radius:18px;padding:12px 16px;background:#fff;color:#2a0815;font:600 18px/1.3 Onest,system-ui,sans-serif;resize:none}#talk::placeholder{color:#7a4257;opacity:1}
+.or{display:none;text-align:center;font-size:13px;opacity:.85;margin-bottom:6px}.iphone .or{display:block}.iphone .keys .big{min-height:46px;font-size:15px;border-radius:14px}
+.typing #now,.typing #tabs,.typing #top,.typing #meter,.typing .keys,.typing .or{display:none}.typing{grid-template-rows:minmax(0,1fr)}
