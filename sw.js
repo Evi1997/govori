@@ -1,5 +1,5 @@
 // Keeps the app itself on the phone, so it opens with no signal. The big language files are kept by engine.js.
-const SHELL = 'shell-v4';
+const SHELL = 'shell-v5';
 const FILES = ['./', 'index.html', 'style.css', 'data.js', 'text.js', 'polish.js', 'engine.js', 'app.js', 'mt-worker.js', 'speech-worker.js', 'mic-worklet.js', 'files.json', 'test-voice.bin',
   'vendor/sherpa.js', 'vendor/bergamot-translator-worker.js', 'fonts/onest-latin-wght-normal.woff2', 'fonts/onest-cyrillic-wght-normal.woff2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

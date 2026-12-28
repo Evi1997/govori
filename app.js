@@ -62,6 +62,7 @@ function card(item, live) {
   const m = item.who === 'me' ? manner(item.ru) : '';
   if (item.back) en.append(el('br'), 'They hear: ' + item.back);
   if (m) en.append(el('br'), m === 'polite' ? 'Polite form: right for elders and new faces.' : 'Close form: for friends and children. Elders may find it familiar.');
+  if (item.unsure) c.append(el('p', 'unsure', item.who === 'me' ? 'I may have misheard you. Check the English, or use the talk box.' : 'I may have misheard this. Ask them to say it again, or use the talk box.'));
   const acts = el('div', 'acts');
   acts.append(act('Hear it', () => speak(item.ru)), act('Slowly', () => speak(item.ru, true)));
   if (item.who === 'me') acts.append(act('Show', () => showBig(item.ru, item.en)), act('Fix', () => { go('say'); $('typeIn').value = item.en; $('typeIn').focus(); }));
@@ -257,18 +258,18 @@ Engine.onHeard = d => {
   const joined = held ? held.n + 1 : 0;
   clearTimeout(holding); held = null;
   if (mode && joined < 3 && hanging(text, d.lang)) { held = { text, lang: d.lang, at: mode, n: joined }; wait(2200); return; }
-  translateLine({ final: text, lang: d.lang }, mode);
+  translateLine({ final: text, lang: d.lang, unsure: d.unsure }, mode);
 };
 let held = null, holding = 0;
 const wait = ms => { clearTimeout(holding); holding = setTimeout(release, ms); };
 function release() { clearTimeout(holding); if (held) { const h = held; held = null; translateLine({ final: h.text, lang: h.lang }, h.at); } }
 function translateLine(d, at) { chain = chain.then(() => finished(d, at)).catch(e => status('Something went wrong with that line: ' + e.message)); }
 
-async function finished({ final, lang }, at) {
+async function finished({ final, lang, unsure }, at) {
   const mine = lang === 'en';
   const r = mine ? await toRussian(final) : await toEnglish(final);
   if (!r.ru || !r.en) { dropLive(); return; }
-  addLine({ who: mine ? 'me' : 'them', ...r });
+  addLine({ who: mine ? 'me' : 'them', ...r, unsure });
   if (at === 'them' || at === 'me') { $('faceRu').textContent = r.ru; $('faceEn').textContent = mine && r.back ? r.en + ' (They hear: ' + r.back + ')' : r.en; }
   if (mine) {
     // Go back to listening first, so nothing is missed. The microphone is hushed while the phone speaks.

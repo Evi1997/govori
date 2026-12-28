@@ -8,7 +8,7 @@
 const RATE = 16000, WIN = 512;
 let S, vad, second, sharp = false, tts;
 const live = {};                       // lang -> recogniser
-let active = [], streams = {}, talking = false, last = '', pending = new Float32Array(0), preroll = [];
+let seen = { ru: 0, en: 0 }, active = [], streams = {}, talking = false, last = '', pending = new Float32Array(0), preroll = [];
 
 const post = (m, t) => postMessage(m, t || []);
 
@@ -108,10 +108,23 @@ function opinions() {
 }
 const surest = () => Object.values(opinions()).sort((a, b) => b.sure - a.sure)[0];
 
+// 1 when two hearings of a phrase are the same, 0 when they share nothing.
+function alike(a, b) {
+  [a, b] = [a, b].map(s => s.toLowerCase().replace(/ё/g, 'е').replace(/[^а-яa-z]/g, ''));
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])));
+    row = next;
+  }
+  return 1 - row[b.length] / Math.max(a.length, b.length, 1);
+}
+
 function endPhrase(samples) {
   const tail = new Float32Array(RATE * 0.8);        // the live models need quiet before they let go of the last words
   for (const l of Object.keys(streams)) { streams[l].acceptWaveform(RATE, tail); streams[l].inputFinished(); }
   const heard = opinions(), ru = heard.ru, en = heard.en;
+  const shown = seen;
   clearPhrase();
   if (!ru && !en) return;
   let careful = null;
@@ -123,7 +136,7 @@ function endPhrase(samples) {
     st.free();
     return sharp ? r.text.trim() : withPauses(r);
   };
-  let lang = !en ? 'ru' : !ru ? 'en' : ru.sure > en.sure - 0.2 ? 'ru' : 'en';
+  let lang = !en ? 'ru' : !ru ? 'en' : ru.sure + (shown.ru > shown.en ? 0.15 : 0) > en.sure - 0.2 ? 'ru' : 'en';      // Russian on screen all along gets the benefit of the doubt
   if (ru && en && sharp) {
     // The sharp model settles which language it was: it writes Russian fluently, and English as a few Latin scraps.
     careful = look();
@@ -132,13 +145,19 @@ function endPhrase(samples) {
     lang = Math.max(-1.5, Math.min(1.5, ru.sure - en.sure)) + 0.3 * (fluency - 5.5) > 0 ? 'ru' : 'en';
   }
   let text = (lang === 'ru' ? ru : en).text;
-  if (lang === 'ru' && second && (text || careful)) text = (careful ?? look()) || text;
-  post({ final: text, lang });
+  let unsure = (lang === 'ru' ? ru : en).sure < -0.9;
+  if (lang === 'ru' && second && (text || careful)) {
+    const again = (careful ?? look()) || text, same = alike(text, again);
+    // The small second model may correct a line but not rewrite one that was heard clearly. The sharp one is nearly always right.
+    if (sharp || !text || same >= 0.6 || ru.sure < -0.6) text = again;
+    unsure = !sharp && same < 0.5;
+  }
+  post({ final: text, lang, unsure });
 }
 
 function clearPhrase() {
   for (const l of Object.keys(streams)) streams[l].free();
-  streams = {}; talking = false; last = ''; preroll = [];
+  streams = {}; seen = { ru: 0, en: 0 }; talking = false; last = ''; preroll = [];
 }
 
 function drain() {
@@ -167,7 +186,7 @@ function hear(chunk) {
   pending = all.slice(i);
   if (talking) {
     const b = surest();
-    if (b && b.text && b.text !== last) { last = b.text; post({ partial: b.text, lang: b.lang }); }
+    if (b && b.text && b.text !== last) { last = b.text; seen[b.lang]++; post({ partial: b.text, lang: b.lang }); }
   }
 }
 
