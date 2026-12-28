@@ -4,7 +4,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('zs-' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('zs-' + k, JSON.stringify(v)); } catch {} };
 
-const set = Object.assign({ gender: 'm', aloud: true, ear: false, phone: IPHONE, size: 1, sharp: false }, load('settings', {}));
+const set = Object.assign({ gender: 'm', aloud: true, ear: false, phone: IPHONE, size: 1, sharp: false, to: 'polite' }, load('settings', {}));
 let feed = load('feed', []), people = load('people', []), kept = load('kept', []);
 let names = nameTable(people), ready = false, view = 'live';
 const woman = () => set.gender === 'f';
@@ -21,15 +21,19 @@ async function toEnglish(raw) {
   const en = await Promise.all(bits.map(b => knownRussian(b) || Engine.translate('ru-en', prepareRussian(b.trim(), names))));
   return { ru, en: en.join(' ') };
 }
-async function namesSafe(text) { const s = swapNames(text, people); return restoreNames(await Engine.translate('en-ru', s.text), s.used); }
-async function toRussian(en) {
-  const known = knownEnglish(en, woman());
-  if (known) return { en, ru: known, sure: true };
-  const text = /[.?!]$/.test(en.trim()) ? en.trim() : en.trim() + (/^(who|what|where|when|why|how|which|can|could|may|do|does|did|is|are|will|would|shall|should|have|has)\b/i.test(en.trim()) ? '?' : '.');
-  const ru = await namesSafe(text);
+// Names are swapped for ones the engine can decline, and what it says is fitted to the speaker and the listener.
+async function natural(en) {
+  const n = swapNames(en, people);
+  return restoreNames(await speakRussian(n.text, { translate: t => Engine.translate('en-ru', t), to: set.to, woman: woman() }), n.used);
+}
+async function toRussian(said) {
+  const en = ended(cleanSpeech(said));
+  const known = knownEnglish(en, woman()), way = known && manner(known);
+  if (known && !(way === 'polite' && set.to !== 'polite') && !(way === 'close' && set.to === 'polite')) return { en, ru: known, sure: true };
+  const ru = await natural(en);
   // Translated back, so you can see what they will really understand.
   const back = ru && await Engine.translate('ru-en', prepareRussian(ru, names));
-  return { en: text, ru, back };
+  return { en, ru, back };
 }
 
 // ---------- the running conversation ----------
@@ -88,6 +92,7 @@ function drawFeed() {
     if (!ready) { feedBox.scrollTop = 0; return; }
   }
   feed.slice(-120).forEach(i => feedBox.append(card(i)));
+  if (ready) asks();
   age(); toEnd();
 }
 function addLine(item) {
@@ -122,21 +127,35 @@ function drawNow() {
   $('nowList').scrollLeft = 0;
 }
 
+// ---------- two short questions, asked once ----------
+function asks() {
+  document.querySelectorAll('.ask').forEach(x => x.remove());
+  const box = (title, text, ...buttons) => { const b = el('div', 'ask'), row = el('div', 'row2'); row.append(...buttons); b.append(el('strong', '', title), el('p', '', text), row); feedBox.append(b); };
+  const left = needed(PLUS);
+  if (left && !getting && !load('later', false)) box('Better Russian is ready', 'More natural translations, and much better hearing when Russians talk. It is one download of ' + mb(left) + ', best on Wi-Fi. Until then the app works as before.',
+    act('Download it', () => { go('live'); get(PLUS); openSettings(); }), act('Not now', () => { save('later', true); asks(); }));
+  if (!load('asked', false)) { const pick = g => act(g === 'f' ? 'A woman' : 'A man', () => { set.gender = g; keepSettings(); save('asked', true); $(g === 'f' ? 'gF' : 'gM').checked = true; drawPhrases(); asks(); });
+    box('Who is speaking English?', 'Russian changes with the speaker: "I was tired" is "я устала" from a woman and "я устал" from a man.', pick('f'), pick('m')); }
+}
+function drawTo() {
+  document.querySelectorAll('.to').forEach(box => box.replaceChildren(el('span', '', 'You\'re talking to'), ...[['polite', 'Anyone, politely'], ['her', 'Her, close'], ['him', 'Him, close']].map(([k, t]) => act(t, () => { set.to = k; keepSettings(); drawTo(); }, set.to === k))));
+}
+
 // ---------- listening ----------
 // mode: null | 'live' (everyone talks) | 'turn' (you talk, then back to everyone) | 'them' | 'me' (face to face)
-let trouble = '', mode = null, turnBack = false, busy = false, waitingPartial = null, chain = Promise.resolve(), epoch = 0;
+let trouble = '', mode = null, turnBack = null, busy = false, waitingPartial = null, chain = Promise.resolve(), epoch = 0;
 
 let waking = false;
 const awake = () => { waking = false; save('waking', false); };
 // Someone closing or leaving the app is not a crash. Only a phone that kills the page leaves the mark behind.
 document.addEventListener('visibilitychange', () => { if (waking) save('waking', !document.hidden); });
-addEventListener('pagehide', () => { if (waking) save('waking', false); });
+addEventListener('pagehide', () => { if (waking) save('waking', false); save('heavy', false); });
 async function ensureEngine() {
   if (!ready) { openSettings(); return false; }
   if (Engine.state !== 'ready') {
     status('Waking up. This takes a few seconds.');
     waking = true; save('waking', true);                 // still set at the next start? Then the phone closed us, and we go lighter.
-    try { await Engine.start({ sharp: set.sharp, light: set.light }); }
+    try { await Engine.start({ sharp: set.sharp && have('sharp'), light: set.light, fluent: have('fluent') }); }
     catch (e) { awake(); status('It could not start: ' + e.message); trouble = e.message; return false; }
     Engine.rest.then(() => { awake(); paintMode(); }, e => {
       awake(); trouble = e.message;
@@ -151,7 +170,7 @@ async function setMode(next) {
   busy = true;
   try {
     Voice.prime(); Mic.context();        // must happen inside the tap, or iPhones stay silent
-    Voice.stop();
+    Voice.stop(); release();
     const was = mode;
     if (!next) {
       if (was) Engine.hear({ flush: true });
@@ -161,8 +180,8 @@ async function setMode(next) {
       await Mic.open();
       if (!await ensureEngine()) { Mic.close(); mode = null; return; }
       if (next === 'turn' || next === 'me') { status('Getting your English ready'); await Engine.adding['en?']; }
-      Mic.listenTo(next === 'live' ? (Engine.has.en ? 'both' : 'ru') : next === 'them' ? 'ru' : 'en');
-      mode = next; epoch++; waitingPartial = null; lastSound = Date.now(); dropLive();
+      Mic.listenTo(next === 'live' ? (Engine.has.en ? 'both' : 'ru') : next === 'them' || next === 'theirs' ? 'ru' : 'en');
+      mode = next; save('heavy', !!next && !!set.sharp); epoch++; waitingPartial = null; lastSound = Date.now(); dropLive();
       if (next === 'live' && !Engine.has.en) Engine.adding['en?'].then(() => { if (mode === 'live') { Mic.listenTo('both'); paintMode(); } }, () => {});
     }
   } catch (e) {
@@ -176,6 +195,7 @@ const faceNote = t => { if (view === 'face') $('faceEn').textContent = t; };
 function paintMode(keepStatus) {
   $('listen').textContent = mode === 'live' ? 'Stop listening' : 'Start listening';
   $('listen').setAttribute('aria-pressed', mode === 'live');
+  $('theirs').setAttribute('aria-pressed', mode === 'theirs');
   $('mine').textContent = mode === 'turn' ? 'Speak now' : 'Only me';
   $('mine').setAttribute('aria-pressed', mode === 'turn');
   $('faceThem').textContent = mode === 'them' ? 'Говорите… (стоп)' : 'Говорить по-русски';
@@ -183,6 +203,7 @@ function paintMode(keepStatus) {
   $('faceMe').textContent = mode === 'me' ? 'Listening… (stop)' : 'Speak English';
   $('faceMe').setAttribute('aria-pressed', mode === 'me');
   if (mode === 'live') status(Engine.has.en ? 'Listening. Speak Russian or English.' : 'Listening to Russian. English joins in a few seconds.');
+  else if (mode === 'theirs') status('Listening to Russian only');
   else if (mode === 'turn') status('Listening to you, in English');
   else if (!mode && ready && !keepStatus && Engine.state === 'ready') status('Ready. Works with no internet.');
 }
@@ -201,7 +222,8 @@ async function runPartial() {
   partialRunning = true;
   while (waitingPartial) {
     const p = waitingPartial; waitingPartial = null;
-    const r = p.lang === 'ru' ? await toEnglish(p.text) : { en: p.text, ru: await namesSafe(p.text) };
+    if (held && held.lang === p.lang) p.text = held.text + ' ' + p.text;
+    const r = p.lang === 'ru' ? await toEnglish(p.text) : { en: p.text, ru: await natural(cleanSpeech(p.text)) };
     if (p.epoch !== epoch || !mode) continue;
     if (mode === 'them' || mode === 'me') { $('faceRu').textContent = r.ru; $('faceEn').textContent = r.en; }
     else showLive(p.lang === 'ru' ? 'them' : 'me', r.ru, r.en);
@@ -212,14 +234,23 @@ async function runPartial() {
 const onTrouble = why => { trouble = why; status('Something went wrong while listening: ' + why); };
 Engine.onTrouble = onTrouble;
 Engine.onHeard = d => {
-  if (d.partial) { if (mode) { waitingPartial = { text: d.partial, lang: d.lang, epoch }; runPartial(); } return; }
+  if (d.partial) { if (mode) { if (held) wait(4000); waitingPartial = { text: d.partial, lang: d.lang, epoch }; runPartial(); } return; }
   if (d.final == null) return;
-  if (!d.final) { dropLive(); status('I heard something, but no words. Try a little closer or louder.'); return; }
+  if (!d.final) { release(); dropLive(); status('I heard something, but no words. Try a little closer or louder.'); return; }
   paintMode();
   epoch++; waitingPartial = null;
-  const at = mode;
-  chain = chain.then(() => finished(d, at)).catch(e => status('Something went wrong with that line: ' + e.message));
+  // A pause in the middle of a thought ("I went to the... station"): wait a moment and translate it whole.
+  if (held && held.lang !== d.lang) release();
+  const text = held ? held.text.replace(/[.,]+$/, '') + ' ' + d.final[0].toLowerCase().replace(/^i$/, 'I') + d.final.slice(1) : d.final;
+  const joined = held ? held.n + 1 : 0;
+  clearTimeout(holding); held = null;
+  if (mode && joined < 3 && hanging(text, d.lang)) { held = { text, lang: d.lang, at: mode, n: joined }; wait(2200); return; }
+  translateLine({ final: text, lang: d.lang }, mode);
 };
+let held = null, holding = 0;
+const wait = ms => { clearTimeout(holding); holding = setTimeout(release, ms); };
+function release() { clearTimeout(holding); if (held) { const h = held; held = null; translateLine({ final: h.text, lang: h.lang }, h.at); } }
+function translateLine(d, at) { chain = chain.then(() => finished(d, at)).catch(e => status('Something went wrong with that line: ' + e.message)); }
 
 async function finished({ final, lang }, at) {
   const mine = lang === 'en';
@@ -229,16 +260,17 @@ async function finished({ final, lang }, at) {
   if (at === 'them' || at === 'me') { $('faceRu').textContent = r.ru; $('faceEn').textContent = mine && r.back ? r.en + ' (They hear: ' + r.back + ')' : r.en; }
   if (mine) {
     // Go back to listening first, so nothing is missed. The microphone is hushed while the phone speaks.
-    if (at === 'turn' && mode === 'turn') { if (turnBack) await setMode('live'); else await setMode(null); }
+    if (at === 'turn' && mode === 'turn') { if (turnBack) await setMode(turnBack); else await setMode(null); }
     if (set.aloud) await speak(r.ru);
   } else if (at === 'them') await Voice.english(r.en, true);
   else if (set.ear) Voice.english(r.en, false);
 }
 
 $('listen').onclick = () => setMode(mode === 'live' ? null : 'live');
+$('theirs').onclick = () => setMode(mode === 'theirs' ? null : 'theirs');
 $('mine').onclick = () => {
   if (mode === 'turn') { Engine.hear({ flush: true }); return; }   // tap again: I've finished
-  turnBack = mode === 'live';
+  turnBack = mode === 'live' || mode === 'theirs' ? mode : null;
   setMode('turn');
 };
 $('faceThem').onclick = () => setMode(mode === 'them' ? null : 'them');
@@ -319,7 +351,7 @@ function drawKept() {
 }
 
 // ---------- getting it onto the phone ----------
-const MUST = ['ears', 'mind', 'voice'], framed = window.top !== window;
+const MUST = ['ears', 'mind', 'voice', 'fluent'], PLUS = ['fluent', 'sharp'], framed = window.top !== window;
 let parts = [], getting = null, note = '';
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const apple = IPHONE;
@@ -328,12 +360,13 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt
 
 async function check() {
   try { parts = await Files.status(); } catch (e) { note = 'Could not read the file list. Open this once with internet.'; parts = []; }
-  const must = parts.filter(p => !p.optional);
+  const must = parts.filter(p => !p.plus);
   ready = must.length > 0 && must.every(p => !p.left);
   $('now').hidden = $('dock').hidden = !ready;
   drawSetup();
 }
-const needed = () => parts.filter(p => !p.optional && p.left).reduce((s, p) => s + p.left, 0);
+const have = id => parts.some(p => p.id === id && !p.left);
+const needed = (ids = MUST) => parts.filter(p => ids.includes(p.id) && p.left).reduce((s, p) => s + p.left, 0);
 
 // ---------- test this phone: each step on its own line, so a screenshot shows what is wrong ----------
 async function testPhone() {
@@ -399,7 +432,8 @@ async function get(ids) {
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     await Files.download(ids, (done, total) => { getting.done = done; getting.total = total; paintBars(); });
-    if (ids.includes('sharp')) { set.sharp = true; keepSettings(); note = 'Sharper hearing is on from the next time you open the app.'; }
+    if (ids.includes('sharp')) { set.sharp = true; set.light = false; keepSettings(); }
+    if (Engine.state !== 'off') { location.reload(); return; }      // start again with the better models
   } catch (e) { note = e.name === 'QuotaExceededError' ? 'The phone is out of space. Free up some room and try again.' : 'The download stopped. Try again and it carries on from here. (' + e.message + ')'; }
   getting = null;
   await check(); drawFeed();
@@ -426,9 +460,9 @@ function drawSetup() {
   s.append(el('strong', '', ready ? 'Ready, even with no internet' : 'Not downloaded yet'));
   for (const p of parts) {
     const row = el('div', 'item'), t = el('p', '', p.name);
-    t.append(el('br'), el('span', '', p.left ? mb(p.left) + ' to download' + (p.optional ? '. Optional: better accuracy and punctuation. Only for recent, powerful phones and laptops.' : '') : 'On this phone'));
+    t.append(el('br'), el('span', '', p.left ? mb(p.left) + ' to download' + (p.optional ? '. Understands Russians much better, above all in a noisy room. Needs a recent phone. If yours can\'t run it, the app turns it off by itself.' : '') : 'On this phone'));
     row.append(t);
-    if (p.optional && !getting) {
+    if ((p.optional || p.plus && p.left && ready) && !getting) {
       const b = p.left ? act('Get', () => get([p.id])) : act(set.sharp ? 'Turn off' : 'Turn on', () => { set.sharp = !set.sharp; keepSettings(); note = 'This changes the next time you open the app.'; drawSetup(); });
       b.className = 'line'; row.append(b);
     }
@@ -471,9 +505,11 @@ $('wipe').onclick = e => {
   sure = 0; feed = []; save('feed', feed); drawFeed(); drawNow(); e.target.textContent = 'Cleared';
 };
 
-const crashed = load('waking', false);
-if (crashed) { save('waking', false); if (set.sharp) set.sharp = false; else set.light = true; keepSettings(); note = 'The phone closed the app while it was waking up, so it now uses less memory. Tap Start listening to try again.'; setTimeout(() => status(note), 1500); }
+// The same mark while listening with the big hearing model, in case the phone gives up later on.
+const crashed = load('waking', false) || load('heavy', false);
+save('heavy', false);
+if (crashed) { save('waking', false); note = (load('settings', {}).sharp ? 'The sharper Russian hearing was too heavy for this phone, so it is off.' : 'The phone closed the app, so it now uses less memory.') + ' Tap Start listening.'; if (set.sharp) set.sharp = false; else set.light = true; keepSettings(); setTimeout(() => status(note), 1500); }
 if (navigator.serviceWorker && !framed) try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {}
-drawPhrases(); refreshPeople(); drawKept(); drawNow();
+drawTo(); drawPhrases(); refreshPeople(); drawKept(); drawNow();
 check().then(() => { drawFeed(); paintMode(true); if (ready && !crashed) ensureEngine().then(ok => ok && paintMode()); });
 }

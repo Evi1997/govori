@@ -34,7 +34,8 @@ async function boot(wasm) {
   });
 }
 
-const online = (d, joiner, encoder) => SHERPA_ASR.createOnlineRecognizer(S, {
+const online = (d, joiner, encoder, search) => SHERPA_ASR.createOnlineRecognizer(S, {
+  ...search,
   modelConfig: {
     transducer: { encoder: d + encoder, decoder: d + 'decoder.onnx', joiner: d + joiner },
     tokens: d + 'tokens.txt', numThreads: 1, provider: 'cpu', debug: 0,
@@ -43,15 +44,15 @@ const online = (d, joiner, encoder) => SHERPA_ASR.createOnlineRecognizer(S, {
 
 function startRussian() {
   vad = SHERPA_VAD.createVad(S, {
-    sileroVad: { model: '/models/vad/silero_vad.onnx', threshold: 0.45, minSilenceDuration: 0.5, minSpeechDuration: 0.2, windowSize: WIN, maxSpeechDuration: 12 },
+    sileroVad: { model: '/models/vad/silero_vad.onnx', threshold: 0.45, minSilenceDuration: 0.65, minSpeechDuration: 0.2, windowSize: WIN, maxSpeechDuration: 12 },
     tenVad: { model: '', threshold: 0.5, minSilenceDuration: 0.5, minSpeechDuration: 0.25, windowSize: 256, maxSpeechDuration: 12 },
     sampleRate: RATE, numThreads: 1, provider: 'cpu', debug: 0, bufferSizeInSeconds: 40,
   });
-  live.ru = online('/models/ru-live/', 'joiner.int8.onnx', 'encoder.int8.onnx');
+  live.ru = online('/models/ru-live/', 'joiner.int8.onnx', 'encoder.int8.onnx', { decodingMethod: 'modified_beam_search', maxActivePaths: 8 });
 }
 
 const parts = {
-  en() { live.en = online('/models/en/', 'joiner.onnx', 'encoder.onnx'); },
+  en() { live.en = online('/models/en/', 'joiner.onnx', 'encoder.onnx', { decodingMethod: 'modified_beam_search', maxActivePaths: 8 }); },
   // A careful second look at each finished Russian phrase.
   second(files) {
     sharp = 'models/sharp/model.int8.onnx' in files;
@@ -95,32 +96,43 @@ function withPauses(r) {
 }
 const words = (lang, r) => lang === 'ru' ? withPauses(r) : r.text.trim();
 
-function surest() {
-  let best = null;
+function opinions() {
+  const out = {};
   for (const l of Object.keys(streams)) {
     const r = live[l];
     while (r.isReady(streams[l])) r.decode(streams[l]);
-    const res = r.getResult(streams[l]), sure = marks(res);
-    if (!best || sure > best.sure) best = { lang: l, sure, text: words(l, res) };
+    const res = r.getResult(streams[l]);
+    out[l] = { lang: l, sure: marks(res), text: words(l, res) };
   }
-  return best;
+  return out;
 }
+const surest = () => Object.values(opinions()).sort((a, b) => b.sure - a.sure)[0];
 
 function endPhrase(samples) {
   const tail = new Float32Array(RATE * 0.8);        // the live models need quiet before they let go of the last words
   for (const l of Object.keys(streams)) { streams[l].acceptWaveform(RATE, tail); streams[l].inputFinished(); }
-  const best = surest();
+  const heard = opinions(), ru = heard.ru, en = heard.en;
   clearPhrase();
-  if (!best) return;
-  let { text, lang } = best;
-  if (text && lang === 'ru' && second) {
+  if (!ru && !en) return;
+  let careful = null;
+  const look = () => {
     const st = second.createStream();
     st.acceptWaveform(RATE, samples);
     second.decode(st);
     const r = second.getResult(st);
-    text = (sharp ? r.text.trim() : withPauses(r)) || text;
     st.free();
+    return sharp ? r.text.trim() : withPauses(r);
+  };
+  let lang = !en ? 'ru' : !ru ? 'en' : ru.sure > en.sure - 0.2 ? 'ru' : 'en';
+  if (ru && en && sharp) {
+    // The sharp model settles which language it was: it writes Russian fluently, and English as a few Latin scraps.
+    careful = look();
+    const cyr = (careful.match(/[а-яё]/gi) || []).length, lat = (careful.match(/[a-z]/gi) || []).length;
+    const fluency = cyr / Math.max(0.4, samples.length / RATE - 0.3) * cyr / (cyr + lat || 1);
+    lang = Math.max(-1.5, Math.min(1.5, ru.sure - en.sure)) + 0.3 * (fluency - 5.5) > 0 ? 'ru' : 'en';
   }
+  let text = (lang === 'ru' ? ru : en).text;
+  if (lang === 'ru' && second && (text || careful)) text = (careful ?? look()) || text;
   post({ final: text, lang });
 }
 
@@ -163,7 +175,10 @@ function reset() { vad.reset(); vad.clear(); clearPhrase(); pending = new Float3
 
 self.onmessage = async ({ data: m }) => {
   try {
-    if (m.boot) { await boot(m.wasm); put(m.files); startRussian(); drop(m.files); post({ ready: true }); }
+    if (m.boot) { await boot(m.wasm);
+      // The biggest model goes first: building it needs three times its size for a moment, and the others then move into that space.
+      if (m.sharp) { put(m.sharp); parts.second(m.sharp); drop(m.sharp); m.sharp = null; }
+      put(m.files); startRussian(); drop(m.files); post({ ready: true }); }
     else if (m.add) {
       let ok = true, why = '';
       try { put(m.files); parts[m.add](m.files); } catch (e) { ok = false; why = String(e && e.message || e); }

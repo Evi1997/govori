@@ -55,8 +55,8 @@ async function init(files) {
   for (const dir of ['ru-en', 'en-ru']) {
     const f = files[dir], vocabs = new M.AlignedMemoryList();
     vocabs.push_back(aligned(f.vocab, 64));
-    files[dir] = null;
-    models[dir] = new M.TranslationModel(config, aligned(f.model, 256), aligned(f.lex, 64), vocabs, null);
+    files[dir] = null;      // no word shortlist: it saves a little time and breaks Russian endings ("я сыты")
+    models[dir] = new M.TranslationModel(config, aligned(f.model, 256), new M.AlignedMemory(0, 64), vocabs, null);
   }
 }
 

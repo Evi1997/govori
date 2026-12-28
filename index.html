@@ -27,9 +27,11 @@
     <aside id="now"><h2 id="nowTitle">You could say</h2><div id="nowList"></div></aside>
     <div id="dock">
       <p id="status" role="status"></p>
+      <div class="to"></div>
       <div id="meter"><i></i></div>
       <div class="keys">
         <button id="listen" class="big">Start listening</button>
+        <button id="theirs" class="big">Only Russian</button>
         <button id="mine" class="big dill">Only me</button>
       </div>
     </div>
@@ -51,6 +53,7 @@
       <label for="typeIn">Type anything in English, or search the phrases</label>
       <div class="row"><input id="typeIn" type="text" autocomplete="off" enterkeyhint="go" placeholder="Is this seat free?"><button class="dill">Translate</button></div>
     </form>
+    <div class="to"></div>
     <div id="typedOut"></div>
     <div id="phrases"></div>
   </section>
@@ -84,7 +87,7 @@
   <div id="setup"></div>
   <fieldset><legend>Is it working?</legend><p class="hint">Checks every part and says which one fails. A screenshot of it shows what to fix.</p><button id="testBtn" class="line">Test this phone</button><div id="test"></div></fieldset>
   <fieldset><legend>I'm speaking as</legend>
-    <p class="hint">Russian changes with the speaker: "I'm full" is "я наелся" for a man and "я наелась" for a woman. Typed and spoken translations may still use the man's form.</p>
+    <p class="hint">Russian changes with the speaker: "I'm full" is "я наелся" for a man and "я наелась" for a woman.</p>
     <label class="opt"><input type="radio" name="gender" value="m" id="gM">a man</label>
     <label class="opt"><input type="radio" name="gender" value="f" id="gF">a woman</label>
   </fieldset>
@@ -103,6 +106,7 @@
 
 <script src="data.js"></script>
 <script src="text.js"></script>
+<script src="polish.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 </body>

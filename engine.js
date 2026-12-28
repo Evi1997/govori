@@ -3,8 +3,9 @@ const STORE = 'language-files-v1';
 const PARTS = [
   { id: 'ears', name: 'Hearing Russian and English', test: p => /^(vendor\/sherpa\.wasm|models\/(vad|ru-live|ru-final|en)\/)/.test(p) },
   { id: 'mind', name: 'Translating both ways', test: p => /^(vendor\/bergamot|models\/mt\/)/.test(p) },
+  { id: 'fluent', name: 'More natural Russian', plus: true, test: p => p.startsWith('models/mt-plus/') },
   { id: 'voice', name: 'Speaking Russian aloud', test: p => p.startsWith('models/voice/') },
-  { id: 'sharp', name: 'Sharper Russian hearing', optional: true, test: p => p.startsWith('models/sharp/') },
+  { id: 'sharp', name: 'Sharper Russian hearing', plus: true, optional: true, test: p => p.startsWith('models/sharp/') },
 ];
 
 const Files = {
@@ -86,19 +87,22 @@ const Engine = {
 
   // Loads one thing at a time, so the phone never has to hold two big files at once.
   // Resolves when Russian can be heard; the rest follows in `rest`.
-  start({ sharp, light } = {}) {
+  start({ sharp, light, fluent } = {}) {
     if (this.starting) return this.starting;
     this.state = 'starting';
     this.starting = (async () => {
-      const mt = await Files.read(PARTS[1].test);
-      const pack = k => ({ model: mt[`models/mt/model.${k}.intgemm.alphas.bin`], lex: mt[`models/mt/lex.50.50.${k}.s2t.bin`], vocab: mt[`models/mt/vocab.${k}.spm`] });
+      const mt = await Files.read(p => PARTS[1].test(p) && !(fluent && p.includes('model.enru')));
+      if (fluent) mt['models/mt/model.enru.intgemm.alphas.bin'] = (await Files.read(p => p.startsWith('models/mt-plus/')))['models/mt-plus/model.enru.bin'];
+      const pack = k => ({ model: mt[`models/mt/model.${k}.intgemm.alphas.bin`], vocab: mt[`models/mt/vocab.${k}.spm`] });
       this.mind = await boot('mt-worker.js', { init: { wasm: mt['vendor/bergamot-translator-worker.wasm'], 'ru-en': pack('ruen'), 'en-ru': pack('enru') } }, Object.values(mt));
       this.waiting = new Map();
       this.mind.onmessage = ({ data }) => { const w = this.waiting.get(data.id); this.waiting.delete(data.id); w && w(data.text || ''); };
 
       const wasm = await WebAssembly.compile((await Files.read(p => p === 'vendor/sherpa.wasm'))['vendor/sherpa.wasm']);
       const files = await Files.read(p => /^models\/(vad|ru-live)\//.test(p));
-      this.speech = await boot('speech-worker.js', { boot: true, files, wasm }, Object.values(files));
+      const big = sharp ? await Files.read(p => p.startsWith('models/sharp/')) : null;
+      this.speech = await boot('speech-worker.js', { boot: true, files, wasm, sharp: big }, [...Object.values(files), ...Object.values(big || {})]);
+      this.has.second = !!sharp;
       this.adding = {}; this.saying = new Map();
       this.speech.onerror = e => this.onTrouble(e.message || 'the speech engine stopped');
       this.speech.onmessage = ({ data: d }) => {
@@ -112,7 +116,7 @@ const Engine = {
     this.starting.catch(() => { this.state = 'off'; this.starting = null; this.has = {}; for (const w of [this.speech, this.mind]) w && w.terminate(); this.speech = this.mind = null; });
     this.rest = this.starting.then(async () => {
       await this.add('en', p => p.startsWith('models/en/'));
-      if (!light) await this.add('second', p => p.startsWith(sharp ? 'models/sharp/' : 'models/ru-final/'));
+      if (!light && !sharp) await this.add('second', p => p.startsWith('models/ru-final/'));
     });
     this.rest.catch(() => {});
     return this.starting;
@@ -126,7 +130,7 @@ const Engine = {
   },
   async say(text, speed) {
     await this.starting;
-    await this.add('voice', PARTS[2].test);
+    await this.add('voice', p => p.startsWith('models/voice/'));
     const id = ++this.n;
     const a = await new Promise(ok => { this.saying.set(id, ok); this.speech.postMessage({ id, say: text, speed }); });
     if (!a.samples) throw new Error(a.error || 'no sound');

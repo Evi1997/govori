@@ -1,0 +1,33 @@
+// node tests/polish.test.js
+const P = require('../polish.js');
+let bad = 0;
+const eq = (a, b) => { if (a !== b) { bad++; console.log('want', b, '\n got', a); } };
+eq(P.cleanSpeech('um, I was like, really tired'), 'I was really tired');
+eq(P.cleanSpeech('So, uh, can you tell me how, how do I get to the, the station?'), 'So, can you tell me how do I get to the station?');
+eq(P.cleanSpeech('I like it very very much'), 'I like it very very much');
+eq(P.cleanSpeech('Hammer and summer'), 'Hammer and summer');
+eq(P.plainEnglish('Yesterday I go to the market and I buy many things.'), 'Yesterday I went to the market and I bought many things.');
+eq(P.plainEnglish('I have hungry.'), "I'm hungry.");
+eq(P.plainEnglish('What is it?'), 'What is it?');
+eq(P.plainEnglish('How are you?'), 'How are you?');
+const f = s => P.fitSpeaker(s, true), m = s => P.fitSpeaker(s, false);
+eq(f('Я устал, поэтому лёг спать.'), 'Я устала, поэтому легла спать.');
+eq(m('Я устала, поэтому легла спать.'), 'Я устал, поэтому лёг спать.');
+eq(f('Я думал, он забыл ключи.'), 'Я думала, он забыл ключи.');
+eq(f('Мой брат пошёл домой, и я остался здесь.'), 'Мой брат пошёл домой, и я осталась здесь.');
+eq(f('Я ждал, но автобус не пришёл.'), 'Я ждала, но автобус не пришёл.');
+eq(f('Когда я был маленьким, я жил в Греции.'), 'Когда я была маленькой, я жила в Греции.');
+eq(f('Я пошел в магазин и купил хлеб.'), 'Я пошла в магазин и купила хлеб.');
+eq(f('Извините, что опоздал.'), 'Извините, что опоздала.');
+eq(f('Он рад.'), 'Он рад.');
+eq(f('Ты устал?'), 'Ты устал?');
+eq(P.hanging('I went to the', 'en'), true); eq(P.hanging('I went home', 'en'), false); eq(P.hanging('Я думаю, что', 'ru'), true);
+const reply = { 'Sir, are you hungry?': 'Сэр, вы голодны?', 'Buddy, are you hungry?': 'Приятель, ты голоден?', 'Sir, wait here.': 'Сэр, подожди здесь.', 'Ladies and gentlemen, wait here.': 'Подожди здесь.', 'Wait here.': 'Подожди здесь.' };
+const say = (t, to, woman) => P.speakRussian(t, { translate: async x => reply[x] || '', to, woman });
+(async () => {
+  eq(await say('Are you hungry?', 'polite'), 'Вы голодны?'); eq(await say('Are you hungry?', 'him'), 'Ты голоден?');
+  eq(await say('Wait here.', 'polite'), 'Подождите здесь.');
+  eq(await say("I'm full, thank you.", 'polite', true), 'Я наелась, спасибо.');
+  eq(await say("It's up to you.", 'her'), 'Как хочешь.');
+  console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0);
+})();

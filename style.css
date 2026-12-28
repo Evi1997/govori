@@ -50,7 +50,7 @@ progress::-webkit-progress-bar{background:#0003}progress::-webkit-progress-value
 #dock{padding:10px 16px 12px}
 #status{font-size:14px;min-height:21px;text-align:center}
 #meter{height:4px;border-radius:2px;background:#fff3;margin:6px 0 10px;overflow:hidden}#meter i{display:block;height:100%;width:100%;background:#fff;transform:scaleX(0);transform-origin:left}
-.keys{display:grid;grid-template-columns:3fr 2fr;gap:10px;max-width:640px;margin:auto}
+.keys .big{font-size:16px;line-height:1.15}.keys{display:grid;grid-template-columns:4fr 3fr 3fr;gap:8px;max-width:640px;margin:auto}
 .big{min-height:60px;border-radius:18px;background:#fff;color:var(--deep);font-weight:800;font-size:18px;padding:8px 14px}
 .dill{background:var(--dill);color:#fff;font-weight:700}
 .big[aria-pressed=true]{outline:4px solid #ffd0e1;outline-offset:-4px}
@@ -104,3 +104,7 @@ fieldset{border:0;border-top:1px solid var(--line);margin:16px 0 0;padding:14px 
 @media(max-height:560px){#welcome svg{width:150px}.big{min-height:48px}}
 #test p{padding:6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}#test:not(:empty){margin-top:12px}#welcome ol{margin:0;padding-left:22px;text-align:left;display:grid;gap:6px;max-width:34ch}
 @media(min-width:900px){#live:has(#now[hidden]){grid-template-columns:minmax(0,1fr)}}
+.to{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;font-size:14px;margin:4px 0}.to span{flex-basis:100%;text-align:center;opacity:.85}
+.to button{min-height:38px;padding:4px 12px;border-radius:19px;font-size:14px;font-weight:600;background:#ffffff24;color:inherit}.to [aria-pressed=true]{background:#fff;color:var(--deep)}
+#say .to{justify-content:flex-start;margin:12px 0}#say .to span{text-align:left}#say .to button{background:var(--soft)}#say .to [aria-pressed=true]{background:var(--beet);color:var(--onbeet)}
+.ask{background:var(--soft);border-radius:18px;padding:14px 16px;display:grid;gap:8px}.row2{display:flex;gap:8px;flex-wrap:wrap}.ask button{background:var(--beet);color:var(--onbeet);font-weight:700;border-radius:12px;padding:8px 18px}

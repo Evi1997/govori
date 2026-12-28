@@ -57,7 +57,13 @@ const MISHEARD = { боща: 'борща', боча: 'борща', больша:
 // the translator guesses badly, so put the obvious ones back.
 function punctuate(raw) {
   raw = raw.replace(/[а-яё]+/g, w => MISHEARD[w] || w);
-  if (/[.,?!A-Za-zА-ЯЁ]/.test(raw)) return raw.replace(/\s*¦\s*/g, ' ').trim();
+  if (/[.,?!A-Za-zА-ЯЁ]/.test(raw)) {
+    const text = raw.replace(/\s*¦\s*/g, ' ').trim();
+    if (!text || !/^[А-ЯЁ]/.test(text) || /[.?!…]$/.test(text)) return text;
+    // The sharper recogniser writes commas but often forgets the last mark.
+    const last = text.split(/[.?!]\s*/).pop();
+    return text.replace(/,$/, '') + punctuate(last.toLowerCase().replace(/[^а-яё -]/g, '')).slice(-1);
+  }
   const words = [], pause = [];
   for (const tok of raw.split(/\s+/)) {
     if (tok === '¦') pause[words.length] = true;
