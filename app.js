@@ -126,15 +126,20 @@ function drawNow() {
 // mode: null | 'live' (everyone talks) | 'turn' (you talk, then back to everyone) | 'them' | 'me' (face to face)
 let trouble = '', mode = null, turnBack = false, busy = false, waitingPartial = null, chain = Promise.resolve(), epoch = 0;
 
+let waking = false;
+const awake = () => { waking = false; save('waking', false); };
+// Someone closing or leaving the app is not a crash. Only a phone that kills the page leaves the mark behind.
+document.addEventListener('visibilitychange', () => { if (waking) save('waking', !document.hidden); });
+addEventListener('pagehide', () => { if (waking) save('waking', false); });
 async function ensureEngine() {
   if (!ready) { openSettings(); return false; }
   if (Engine.state !== 'ready') {
     status('Waking up. This takes a few seconds.');
-    save('waking', true);                 // still set at the next start? Then the phone closed us, and we go lighter.
+    waking = true; save('waking', true);                 // still set at the next start? Then the phone closed us, and we go lighter.
     try { await Engine.start({ sharp: set.sharp, light: set.light }); }
-    catch (e) { save('waking', false); status('It could not start: ' + e.message); trouble = e.message; return false; }
-    Engine.rest.then(() => { save('waking', false); paintMode(); }, e => {
-      save('waking', false); trouble = e.message;
+    catch (e) { awake(); status('It could not start: ' + e.message); trouble = e.message; return false; }
+    Engine.rest.then(() => { awake(); paintMode(); }, e => {
+      awake(); trouble = e.message;
       if (set.sharp) { set.sharp = false; keepSettings(); status('This phone can\'t run the sharper hearing, so it is off.'); }
     });
   }
@@ -467,7 +472,7 @@ $('wipe').onclick = e => {
 };
 
 const crashed = load('waking', false);
-if (crashed) { save('waking', false); if (set.sharp) set.sharp = false; else set.light = true; keepSettings(); note = 'The phone closed the app while it was waking up, so it now uses less memory.'; }
+if (crashed) { save('waking', false); if (set.sharp) set.sharp = false; else set.light = true; keepSettings(); note = 'The phone closed the app while it was waking up, so it now uses less memory. Tap Start listening to try again.'; setTimeout(() => status(note), 1500); }
 if (navigator.serviceWorker && !framed) try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch {}
 drawPhrases(); refreshPeople(); drawKept(); drawNow();
 check().then(() => { drawFeed(); paintMode(true); if (ready && !crashed) ensureEngine().then(ok => ok && paintMode()); });
