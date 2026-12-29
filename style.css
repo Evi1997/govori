@@ -112,3 +112,6 @@ fieldset{border:0;border-top:1px solid var(--line);margin:16px 0 0;padding:14px 
 .or{display:none;text-align:center;font-size:13px;opacity:.85;margin-bottom:6px}.iphone .or{display:block}.iphone .keys .big{min-height:46px;font-size:15px;border-radius:14px}
 .typing #now,.typing #tabs,.typing #top,.typing #meter,.typing .keys,.typing .or{display:none}.typing{grid-template-rows:minmax(0,1fr)}
 .unsure{font-size:14px;font-weight:600;margin-top:4px}.unsure::before{content:'? ';font-weight:800}
+.hush{background:#000;color:#cfc4c8;grid-template-rows:minmax(0,1fr)}.hush #now,.hush #tabs,.hush #top,.hush #talk,.hush .to,.hush .or,.hush #listen,.hush #mine,.hush .acts,.hush .note,.hush .sample,.hush .ask,.hush .line-card .ru,.hush .line-card.mine{display:none}
+.hush #dock{background:#000;color:#8f8388;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}.hush .keys{grid-template-columns:1fr}.hush .keys .big{background:#241a1e;color:#cfc4c8;outline:0}.hush #meter{background:#1c1417}.hush #meter i{background:#6d5f65}
+.hush #feed{padding-top:calc(16px + env(safe-area-inset-top,0px))}.hush .line-card .en{font-size:1.4em}.hush .line-card.old .en{color:#7d7176}.hush .unsure{font-size:0}.hush .unsure::before{content:'(not sure)';font-size:13px;color:#7d7176}

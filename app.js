@@ -209,6 +209,10 @@ function paintMode(keepStatus) {
   $('listen').textContent = mode === 'live' ? 'Stop listening' : 'Start listening';
   $('listen').setAttribute('aria-pressed', mode === 'live');
   $('theirs').setAttribute('aria-pressed', mode === 'theirs');
+  $('theirs').textContent = mode === 'theirs' ? 'Stop' : 'Just listen';
+  const was = document.body.classList.contains('hush');
+  document.body.classList.toggle('hush', mode === 'theirs');      // subtitles only, on a dark screen
+  if (was !== (mode === 'theirs')) toEnd();
   $('mine').textContent = mode === 'turn' ? 'Speak now' : 'Only me';
   $('mine').setAttribute('aria-pressed', mode === 'turn');
   $('faceThem').textContent = mode === 'them' ? 'Говорите… (стоп)' : 'Говорить по-русски';
@@ -216,7 +220,7 @@ function paintMode(keepStatus) {
   $('faceMe').textContent = mode === 'me' ? 'Listening… (stop)' : 'Speak English';
   $('faceMe').setAttribute('aria-pressed', mode === 'me');
   if (mode === 'live') status(Engine.has.en ? 'Listening. Speak Russian or English.' : 'Listening to Russian. English joins in a few seconds.');
-  else if (mode === 'theirs') status('Listening to Russian only');
+  else if (mode === 'theirs') status(set.ear ? 'Reading the English to you. Keep your headphones on.' : 'Listening to Russian. Silent, subtitles only.');
   else if (mode === 'turn') status('Listening to you, in English');
   else if (!mode && ready && !keepStatus && Engine.mind) status('Ready. Works with no internet.');
 }
